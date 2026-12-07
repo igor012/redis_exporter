@@ -30,6 +30,14 @@ func (e *Exporter) configureOptions(uri string) ([]redis.DialOption, error) {
 		options = append(options, redis.DialUsername(e.options.User))
 	}
 
+	if e.options.PasswordProvider != nil {
+		pwd, err := e.providedPassword(uri)
+		if err != nil {
+			return nil, err
+		}
+		return append(options, redis.DialPassword(pwd)), nil
+	}
+
 	if e.options.Password != "" {
 		options = append(options, redis.DialPassword(e.options.Password))
 	}
@@ -39,6 +47,23 @@ func (e *Exporter) configureOptions(uri string) ([]redis.DialOption, error) {
 	}
 
 	return options, nil
+}
+
+// providedPassword gets the password from the PasswordProvider. Credentials in
+// the address are refused because redis.DialURL would use them instead.
+func (e *Exporter) providedPassword(uri string) (string, error) {
+	if u, err := url.Parse(uri); err == nil && u.User != nil {
+		return "", errors.New("the redis address can't contain credentials when a password provider is used")
+	}
+
+	pwd, err := e.options.PasswordProvider()
+	if err != nil {
+		return "", err
+	}
+	if pwd == "" {
+		return "", errors.New("the password provider returned an empty password")
+	}
+	return pwd, nil
 }
 
 func (e *Exporter) lookupPasswordInPasswordMap(uri string) (string, bool) {

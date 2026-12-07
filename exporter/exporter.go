@@ -1,6 +1,7 @@
 package exporter
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -54,6 +55,7 @@ type Exporter struct {
 type Options struct {
 	User                           string
 	Password                       string
+	PasswordProvider               PasswordProvider
 	Namespace                      string
 	PasswordMap                    map[string]string
 	ConfigCommandName              string
@@ -133,6 +135,10 @@ func NewRedisExporter(uri string, opts Options) (*Exporter, error) {
 	}
 
 	log.Debugf("NewRedisExporter = using redis uri: %s", uri)
+
+	if opts.PasswordProvider != nil && opts.Password != "" {
+		return nil, errors.New("a password can't be set together with a password provider")
+	}
 
 	if opts.ExportClientIdleThreshold < 0 {
 		return nil, fmt.Errorf("export-client-idle-threshold must not be negative")

@@ -161,6 +161,7 @@ services:
       - VALKEY_PASSWORD=redis-password
     ports:
       - "17006:7006"
+      - 7006-7011:7006-7011
 
 
   valkey-sentinel:

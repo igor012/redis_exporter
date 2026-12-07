@@ -81,6 +81,19 @@ func validateTLSClientConfig(certFile, keyFile string) error {
 	return nil
 }
 
+// passwordProvider returns the exporter.PasswordProvider for the Redis
+// authentication flags, or nil when the password comes from --redis.password,
+// --redis.password-file or the address.
+func passwordProvider(ctx context.Context, gcpIAMAuth bool, redisPwd, redisPwdFile string) (exporter.PasswordProvider, error) {
+	if !gcpIAMAuth {
+		return nil, nil
+	}
+	if redisPwd != "" || redisPwdFile != "" {
+		return nil, errors.New("GCP IAM authentication can't be used together with a redis password or password file")
+	}
+	return exporter.GCPIAMPasswordProvider(ctx)
+}
+
 func validateAuthParams(basicAuthPassword, basicAuthHashPassword string) error {
 	if basicAuthPassword != "" && basicAuthHashPassword != "" {
 		return errors.New("cannot set both basic auth password and basic auth hash password")
@@ -159,6 +172,7 @@ func main() {
 		redisUser                      = flag.String("redis.user", getEnv("REDIS_USER", ""), "User name to use for authentication (Redis ACL for Redis 6.0 and newer)")
 		redisPwd                       = flag.String("redis.password", getEnv("REDIS_PASSWORD", ""), "Password of the Redis instance to scrape")
 		redisPwdFile                   = flag.String("redis.password-file", getEnv("REDIS_PASSWORD_FILE", ""), "Password file of the Redis instance to scrape")
+		redisGCPIAMAuth                = flag.Bool("redis.gcp-iam-auth", getEnvBool("REDIS_GCP_IAM_AUTH", false), "Authenticate with a Google Cloud IAM access token from the Application Default Credentials (Memorystore for Redis Cluster and Memorystore for Valkey), conflicts with --redis.password and --redis.password-file")
 		namespace                      = flag.String("namespace", getEnv("REDIS_EXPORTER_NAMESPACE", "redis"), "Namespace for metrics")
 		checkKeys                      = flag.String("check-keys", getEnv("REDIS_EXPORTER_CHECK_KEYS", ""), "Comma separated list of key-patterns to export value and length/size, searched for with SCAN")
 		checkSingleKeys                = flag.String("check-single-keys", getEnv("REDIS_EXPORTER_CHECK_SINGLE_KEYS", ""), "Comma separated list of single keys to export value and length/size")
@@ -256,6 +270,12 @@ func main() {
 		}
 	}
 
+	// The provider refreshes tokens for as long as the exporter runs.
+	passwordProvider, err := passwordProvider(context.Background(), *redisGCPIAMAuth, *redisPwd, *redisPwdFile)
+	if err != nil {
+		log.Fatalf("Error setting up redis authentication: %s", err)
+	}
+
 	ls, err := loadScripts(*scriptPath)
 	if err != nil {
 		log.Fatalf("Error loading script files: %s", err)
@@ -269,6 +289,7 @@ func main() {
 			User:                           *redisUser,
 			Password:                       *redisPwd,
 			PasswordMap:                    passwordMap,
+			PasswordProvider:               passwordProvider,
 			Namespace:                      *namespace,
 			ConfigCommandName:              *configCommand,
 			CheckKeys:                      *checkKeys,

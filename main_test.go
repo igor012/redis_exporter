@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -542,6 +543,77 @@ func TestValidateAuthParams(t *testing.T) {
 			err := validateAuthParams(tt.basicAuthPassword, tt.basicAuthHashPassword)
 			if (err != nil) != tt.expectError {
 				t.Errorf("Expected error: %v, got: %v", tt.expectError, err)
+			}
+		})
+	}
+}
+
+func TestPasswordProvider(t *testing.T) {
+	// An authorized_user ADC file is parsed without network access, so finding
+	// the credentials succeeds offline; tokens are only fetched when connecting.
+	adcFile := filepath.Join(t.TempDir(), "adc.json")
+	adc := `{"type": "authorized_user", "client_id": "id", "client_secret": "secret", "refresh_token": "token"}`
+	if err := os.WriteFile(adcFile, []byte(adc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name         string
+		gcpIAMAuth   bool
+		redisPwd     string
+		redisPwdFile string
+		adcFile      string
+		wantProvider bool
+		wantErr      string
+	}{
+		{
+			name:     "disabled",
+			redisPwd: "password",
+		},
+		{
+			name:         "gcp iam auth",
+			gcpIAMAuth:   true,
+			adcFile:      adcFile,
+			wantProvider: true,
+		},
+		{
+			name:       "gcp iam auth with password",
+			gcpIAMAuth: true,
+			redisPwd:   "password",
+			adcFile:    adcFile,
+			wantErr:    "GCP IAM authentication can't be used together with a redis password or password file",
+		},
+		{
+			name:         "gcp iam auth with password file",
+			gcpIAMAuth:   true,
+			redisPwdFile: "pwd.json",
+			adcFile:      adcFile,
+			wantErr:      "GCP IAM authentication can't be used together with a redis password or password file",
+		},
+		{
+			name:       "gcp iam auth without credentials",
+			gcpIAMAuth: true,
+			adcFile:    filepath.Join(t.TempDir(), "missing.json"),
+			wantErr:    "couldn't find GCP credentials",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", tt.adcFile)
+
+			p, err := passwordProvider(context.Background(), tt.gcpIAMAuth, tt.redisPwd, tt.redisPwdFile)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("err = %v, want it to contain %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (p != nil) != tt.wantProvider {
+				t.Errorf("provider = %v, want provider: %v", p != nil, tt.wantProvider)
 			}
 		})
 	}
