@@ -306,6 +306,16 @@ The token applies to every target, including those scraped through the `/scrape`
 ./redis_exporter --redis.addr=rediss://10.0.0.3:6379 --redis.gcp-iam-auth --tls-ca-cert-file=server-ca.pem --is-cluster
 ```
 
+Troubleshooting:
+
+- `connection reset by peer`: the instance has in-transit encryption enabled and the exporter connects without TLS.
+  Use a `rediss://` address and pass the instance's CA with `--tls-ca-cert-file`.
+- `couldn't get GCP IAM access token` or `IAM returned 403 Forbidden` on GKE: the Kubernetes service account can't impersonate the Google service account in its `iam.gke.io/gcp-service-account` annotation.
+  Grant the Google service account `roles/iam.workloadIdentityUser` for `serviceAccount:CLUSTER_PROJECT.svc.id.goog[NAMESPACE/KSA]`, where `CLUSTER_PROJECT` is the GKE cluster's project.
+- `WRONGPASS invalid username-password pair or user is disabled`: the token was rejected.
+  Check that the identity has the `dbConnectionUser` role above on the instance's project, and that `--redis.user` isn't set, since IAM authentication uses the default user.
+  IAM changes can take a few minutes to apply.
+
 With `--is-cluster`, Valkey 9.0+ supports database-qualified keys and streams such as
 `--check-single-keys=db3=jobs`. Database selection is preserved across cluster
 redirects. Pattern scans, key counts, and key groups remain local to the scraped

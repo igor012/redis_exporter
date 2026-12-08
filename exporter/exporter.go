@@ -890,7 +890,7 @@ func (e *Exporter) scrapeRedisHost(ch chan<- prometheus.Metric) error {
 		} else {
 			redactedAddr = redisURL.Redacted()
 		}
-		log.Errorf("Couldn't connect to redis instance (%s)", redactedAddr)
+		log.Errorf("Couldn't connect to redis instance (%s): %s", redactedAddr, err)
 		log.Debugf("connectToRedis( %s ) err: %s", e.redisAddr, err)
 		return err
 	}
@@ -920,6 +920,12 @@ func (e *Exporter) scrapeRedisHost(ch chan<- prometheus.Metric) error {
 	infoAll, err := redis.String(doRedisCmd(c, "INFO", "ALL"))
 	if err != nil || infoAll == "" {
 		log.Debugf("Redis INFO ALL err: %s", err)
+		if c.Err() != nil {
+			// The connection is broken, retrying with INFO would only report
+			// "use of closed network connection" and hide the real error.
+			log.Errorf("Redis INFO ALL err: %s", err)
+			return err
+		}
 		infoAll, err = redis.String(doRedisCmd(c, "INFO"))
 		if err != nil {
 			log.Errorf("Redis INFO err: %s", err)
